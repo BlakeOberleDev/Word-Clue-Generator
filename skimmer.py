@@ -63,7 +63,19 @@ BOARD_WORDS = {
     "signal", "trench", "cipher", "mirage", "alchemy", "oracle", "glacier"
 }
 
-MAX_ADDITIONAL_CLUE_VOCAB = 4000
+STOPWORDS = {
+    "the", "and", "for", "that", "with", "you", "this", "but", "his", "from",
+    "they", "say", "her", "she", "will", "one", "all", "would", "there",
+    "their", "what", "out", "about", "who", "get", "which", "when", "make",
+    "can", "like", "time", "just", "him", "know", "take", "into", "year",
+    "your", "some", "could", "them", "see", "other", "than", "then", "now",
+    "look", "only", "come", "its", "over", "think", "also", "back", "after",
+    "use", "two", "how", "our", "work", "first", "well", "way", "even", "new",
+    "want", "because", "any", "these", "give", "day", "most", "was", "are",
+    "were", "been", "has", "had", "have", "does", "did", "not", "more", "very"
+}
+
+MAX_ADDITIONAL_CLUE_VOCAB = 9000
 vectors = {}
 additional_clue_count = 0
 
@@ -77,6 +89,7 @@ with open("glove.6B.50d.txt", "r", encoding="utf-8") as f:
             and word.isalpha()
             and len(word) >= 3
             and word not in BOARD_WORDS
+            and word not in STOPWORDS
         )
 
         if word in BOARD_WORDS or is_additional_clue:

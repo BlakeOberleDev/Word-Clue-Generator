@@ -6,38 +6,43 @@
         <title>Clue Giver</title>
 
         <style>
-            body{
-                background-color: black;
+            * {
+                box-sizing: border-box;
+            }
 
+            html, body {
+                background-color: black;
                 margin: 0;
                 padding: 0;
-
                 width: 100%;
-                height: 100%;
+                height: 100dvh;
+                overflow: hidden;
+                display: flex;
+                flex-direction: column;
             }
 
-            #terminal{
+            #terminal {
                 width: 100%;
-                height: 90%;
-                padding-left: 5px;
-                padding-top: 5px;
-
-                color:green;
+                flex: 1;
+                padding: 8px;
+                overflow-y: auto;
+                color: green;
                 font-family: monospace;
+                font-size: 14px;
+                line-height: 1.4;
             }
             
-            #input{
-                width: 100%;
-                height: 10%;
-
+            #input {
+                width: calc(100% - 8px);
+                height: 64px;
                 background-color: black;
                 color: green;
                 font-family: monospace;
-
+                font-size: 16px; /* Prevents iOS auto-zoom on focus */
                 resize: none;
                 border: 1px solid #444;
-                margin-top: 7px;
-                margin-left: 3px;
+                margin: 4px;
+                padding: 8px;
             }
 
             #input:focus {
@@ -48,126 +53,114 @@
     </head>
 
     <body>
-        <div id="terminal">
-        </div>
+        <div id="terminal"></div>
         <textarea id="input" placeholder="Select to type"></textarea>
     </body>
     
     <script>
         let wordVectors = null;
+        const terminal = document.getElementById("terminal");
+        const inputEl = document.getElementById("input");
 
         fetch("vectors.json")
             .then(response => {
-                if(!response.ok){
+                if (!response.ok) {
                     throw new Error("Could not load vectors.json");
                 }
                 return response.json();
             })
             .then(vectors => {
                 wordVectors = vectors;
+                appendText("Dictionary loaded (" + Object.keys(wordVectors).length + " words).");
             })
             .catch(error => {
                 appendText("Error: " + error.message);
             });
 
-        function appendText(txt, user){
-            if(user){
-                document.getElementById("terminal").innerHTML += "&lt;User&gt; " + txt + "<br>"
-            } else{
-                document.getElementById("terminal").innerHTML += "&lt;/&gt; " + txt + "<br>"
+        function appendText(txt, user) {
+            if (user) {
+                terminal.innerHTML += "&lt;User&gt; " + txt + "<br>";
+            } else {
+                terminal.innerHTML += "&lt;/&gt; " + txt + "<br>";
             }
+            terminal.scrollTop = terminal.scrollHeight;
         }
 
-        function findClosestWord(words){
-            if(!wordVectors){
-                return null;
+        function cosineSimilarity(wordA, wordB) {
+            const vecA = wordVectors[wordA];
+            const vecB = wordVectors[wordB];
+
+            if (!vecA || !vecB) return null;
+
+            let dotProduct = 0;
+            for (let i = 0; i < vecA.length; i++) {
+                dotProduct += vecA[i] * vecB[i];
             }
 
-            const enteredWords = new Set();
-            const vectorSum = new Array(50).fill(0);
-            let availableVectors = 0;
-
-            for(const rawWord of words){
-                const word = rawWord.trim().toLowerCase();
-                if(!word){
-                    continue;
-                }
-
-                enteredWords.add(word);
-                if(wordVectors[word]){
-                    for(let i = 0; i < vectorSum.length; i++){
-                        vectorSum[i] += wordVectors[word][i];
-                    }
-                    availableVectors++;
-                }
-            }
-
-            if(availableVectors === 0){
-                return null;
-            }
-
-            const averageVector = vectorSum.map(value => value / availableVectors);
-            let averageNorm = 0;
-            for(const value of averageVector){
-                averageNorm += value * value;
-            }
-            averageNorm = Math.sqrt(averageNorm);
-
-            if(averageNorm === 0){
-                return null;
-            }
-
-            let closestWord = null;
-            let closestSimilarity = -Infinity;
-
-            for(const [word, vector] of Object.entries(wordVectors)){
-                if(enteredWords.has(word)){
-                    continue;
-                }
-
-                let dotProduct = 0;
-                let vectorNorm = 0;
-                for(let i = 0; i < averageVector.length; i++){
-                    dotProduct += averageVector[i] * vector[i];
-                    vectorNorm += vector[i] * vector[i];
-                }
-
-                const similarity = dotProduct / (averageNorm * Math.sqrt(vectorNorm));
-                if(similarity > closestSimilarity){
-                    closestSimilarity = similarity;
-                    closestWord = word;
-                }
-            }
-
-            return closestWord;
+            return dotProduct;
         }
 
-        window.addEventListener('keydown', e => {
-            if(e.key == "Enter" || e.key == "Return" || e.key == 'return'){
+        // 1. Replaces findClosestWord() right here
+        function findBestClues(words, topN = 3) {
+            if (!wordVectors || words.length === 0) return null;
+
+            const lowerWords = words.map(w => w.toLowerCase());
+            for (const w of lowerWords) {
+                if (!wordVectors[w]) return { error: `Word not in dictionary: "${w}"` };
+            }
+
+            const keys = Object.keys(wordVectors);
+            const scored = [];
+
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const isIllegal = lowerWords.some(w => key === w || key.includes(w) || w.includes(key));
+                if (isIllegal) continue;
+
+                const sims = lowerWords.map(w => cosineSimilarity(key, w));
+                const minSim = Math.min(...sims);
+                const avgSim = sims.reduce((a, b) => a + b, 0) / sims.length;
+
+                const score = (0.6 * minSim) + (0.4 * avgSim);
+                scored.push({ word: key, score, minSim });
+            }
+
+            scored.sort((a, b) => b.score - a.score);
+            return scored.slice(0, topN);
+        }
+
+        // 2. Updated keydown listener calling findBestClues()
+        inputEl.addEventListener("keydown", e => {
+            if (e.key === "Enter") {
                 e.preventDefault();
-                const input = document.getElementById("input").value;
-                const words = input.split(",").map(word => word.trim()).filter(Boolean);
-                appendText(input, true)
-                document.getElementById("input").value = ''
-                appendText("Calculating clue for the following words:")
-                for(let i = 0; i < words.length; i ++){
-                    appendText(words[i])
+                const rawInput = inputEl.value;
+                const words = rawInput.split(",").map(word => word.trim()).filter(Boolean);
+                if (words.length === 0) return;
+
+                appendText(rawInput, true);
+                inputEl.value = "";
+                appendText("Calculating clues for: " + words.join(", "));
+
+                if (!wordVectors) {
+                    appendText("Vectors are still loading. Please try again.");
+                } else {
+                    const results = findBestClues(words);
+                    if (!results || results.length === 0) {
+                        appendText("No matching clues found.");
+                    } else if (results.error) {
+                        appendText(results.error);
+                    } else {
+                        const formatted = results
+                            .map((r, idx) => `#${idx + 1} ${r.word} (${r.score.toFixed(2)})`)
+                            .join(" | ");
+                        appendText("Top clues: " + formatted);
+                    }
                 }
 
-                const closestWord = findClosestWord(words);
-                if(!wordVectors){
-                    appendText("Vectors are still loading. Please try again.")
-                } else if(!closestWord){
-                    appendText("No matching clue found.")
-                } else{
-                    appendText("Closest clue: " + closestWord)
-                }
-
-                appendText("Enter words separated by commas ',' then press enter/return ")
+                appendText("Enter words separated by commas ',' then press enter/return");
             }
-        })
+        });
 
-        appendText("Enter words seperated by commas ',' then press enter/return ")
-
+        appendText("Enter words separated by commas ',' then press enter/return");
     </script>
 </html>
